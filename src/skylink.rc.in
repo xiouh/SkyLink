@@ -1,0 +1,27 @@
+1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/src/skylink.ico"
+
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "prodbyxiouh"
+      VALUE "FileDescription", "SkyLink"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "InternalName", "SkyLink"
+      VALUE "LegalCopyright", "Copyright (c) 2026 prodbyxiouh"
+      VALUE "OriginalFilename", "SkyLink.exe"
+      VALUE "ProductName", "SkyLink"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 0x4B0
+  END
+END
