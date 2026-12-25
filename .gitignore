@@ -1,0 +1,12 @@
+# Built here, never uploaded
+build/
+*.exe
+*.part
+SkyLink-source.zip
+Set up SkyLink.bat
+# Game data and textures made from it
+*.dds
+*.str
+*.xex
+*.iso
+rom/

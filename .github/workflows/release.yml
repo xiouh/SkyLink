@@ -1,0 +1,38 @@
+# Builds SkyLink on GitHub and publishes it when a version tag such as v0.3.0 is pushed. Every SkyLink.exe finds it there.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must be the version in CMakeLists.txt
+        shell: bash
+        run: |
+          version=$(sed -nE 's/^project\(SkyLink VERSION ([0-9.]+).*/\1/p' CMakeLists.txt | tr -d '\r')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt says $version."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build
+        shell: cmd
+        run: cmake -S . -B build -A x64 && cmake --build build --config Release --parallel
+      - name: Test
+        shell: cmd
+        run: build\Release\link_test.exe && build\Release\pad_test.exe
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          cp build/Release/SkyLink.exe build/Release/SkyTextures.exe out/
+          cd out
+          { echo "$VERSION"; for f in SkyLink.exe SkyTextures.exe; do echo "$(sha256sum "$f" | cut -d' ' -f1)  $f"; done; } > version.txt
+          cat version.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "SkyLink $VERSION" --generate-notes SkyLink.exe SkyTextures.exe version.txt
