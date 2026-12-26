@@ -28,6 +28,69 @@ To host, to play alone, or to join in your own game: then you need the [PC port]
 disc. SkyLink doesn't come with the game and doesn't link to copies of it. **Friends who join by watching the host's screen need only SkyLink**, in the same
 version as the host: it says so when they differ and fetches the right one.
 
+## On a USB stick
+
+SkyLink, the port and your own disc files in one folder: plug the stick into any PC, open `SkyLink.exe` and play. Nothing is
+installed, the Visual C++ runtime comes along, and the saves stay on the stick, so the PC is left as it was.
+
+    .\tools\make-portable.ps1 -To E:\SkyLink
+
+It copies from this PC, so set the port up here first. About 8 GB: use a 16 GB stick and give it a while. Run it again
+whenever SkyLink or the port changes and only what differs is copied; `-NoRom` leaves the disc files alone.
+
+| | |
+|---|---|
+| `SkyLink.exe` | open this |
+| `skylink.ini` | the settings. Its being next to SkyLink.exe is what keeps everything on the stick |
+| `Game\` | the port, and in `rom\` the files from your own disc |
+| `UserData\` | saves, Skylanders, pictures, HD textures |
+
+The drive letter doesn't matter: `skylink.ini` holds the game's place relative to the stick, so E: on one PC and F: on the
+next both work. Take that file away and SkyLink is itself again, with its settings in `%LocalAppData%\SkyLink` and the game's
+saves in `Documents\Skylanders`.
+
+The disc files on the stick are yours. They are no more part of SkyLink there than anywhere else: the script copies your own
+files between your own drives, and nothing about them is uploaded or committed. Don't pass the stick on.
+
+### One file, or as near as Windows allows
+
+If you would rather the stick held one thing and not a folder:
+
+    .\tools\make-portable.ps1 -To E:\SkyLink -OneFile
+
+**A Windows program can't be larger than 4 GiB.** The loader refuses one byte over it, with "not a valid application for
+this OS platform": 4,292,154,880 bytes loads and 4,296,349,184 doesn't. Spyro's Adventure is about 7.5 GB, and nearly all of
+that is Bink video and packed audio, which are compressed already - `global.str` squeezes to 99.5% of itself and
+`default.xex` to 100% - so there is no getting under the limit that way either.
+
+So the packer measures the stick first and makes whichever shape it can:
+
+| | |
+|---|---|
+| under 4 GiB | one single `SkyLink portable.exe` |
+| over it | `SkyLink portable.exe`, a few hundred KB, and `SkyLink portable.dat` beside it |
+
+A whole game is the second: two files rather than a folder of 1125. Keep them next to each other and open the `.exe`. The
+first time it lays everything out beside itself and starts SkyLink; after that it sees the files are there and starts
+straight away. Once it has run you can delete both and keep the folder, which works on its own.
+
+The rest is the same either way. The stick has to be **exFAT or NTFS** - FAT32 can't hold the 7.5 GB `.dat` - and it wants
+**about twice the room**, near enough 16 GB, because once the bundle has run the stick holds it *and* the game laid out from
+it. The folder has neither problem, so take it unless the file count is what you're after.
+
+Packing doesn't copy the game twice on your own PC: it builds the layout out of hard links first, so staging costs nothing,
+and only the finished bundle is written. `-Stage <folder>` puts that staging somewhere else; it has to be on the same drive
+as the port for the links to be free.
+
+The format is plain: the files, an index, then a trailer at the very end, so it can be found by seeking back from there
+whatever sits in front of it ([`src/bundle.h`](src/bundle.h)). Nothing is compressed, for the reason above. Opening a bundle
+again only replaces files whose size doesn't match, which is what makes the second start quick; it is a size check, not a
+hash, because hashing 7.5 GB at every start would cost minutes.
+
+A bundle is something you make on your own PC from your own files. It is never part of a release: the workflow in
+`.github/workflows/release.yml` builds on a clean GitHub runner, which has no disc, and uploads only `SkyLink.exe`,
+`SkyTextures.exe` and `version.txt`.
+
 ## Play together
 
 1. **Host:** *Host a game*, then *Copy the invite*. Send it to your friend.
@@ -55,7 +118,8 @@ A code works once. Give it only to the person it is for: it holds your IP addres
 
 *HD textures* opens SkyTextures. It reads the textures from your own disc files, enlarges them 4x with
 Real-ESRGAN on your graphics card (45 MB, downloaded once after asking) and puts them into
-`Documents\Skylanders\Textures\Spyro's Adventure`, where the game finds them. In the game, F4 > Graphics > HD textures switches
+`Documents\Skylanders\Textures\Spyro's Adventure`, where the game finds them (on a stick: `UserData\Textures\Spyro's
+Adventure`, and the upscaler is kept there too). In the game, F4 > Graphics > HD textures switches
 them off. To remove them, delete that folder. The pack is made from Activision's art: keep it to yourself.
 
 Normal, light and reflection maps, soft effects and the menus' pictures are left as they are.
@@ -92,6 +156,7 @@ never part of SkyLink. Please don't add pictures from the games to this reposito
   `src/hooks/together_hook.cpp` and `src/hooks/loot_hook.cpp` there.
 - `src/main.cpp`: the window.
 - `tests/`: `link_test` (connection, codes, lost and forged packets) `pad_test` (a controller up to the point the game reads it)
-  and `together_test` (both have the game, with stand-ins for the two games).
+  `together_test` (both have the game, with stand-ins for the two games), `portable_test` (the stick's paths, and a new drive
+  letter) and `bundle_test` (a stick packed into one file and laid out again).
 
 Third-party code and licenses: `LICENSES.md`.

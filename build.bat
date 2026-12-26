@@ -18,7 +18,9 @@ echo Testing...
 build\link_test.exe >build\link_test.txt || (type build\link_test.txt & goto failed)
 build\pad_test.exe >build\pad_test.txt || (type build\pad_test.txt & goto failed)
 build\together_test.exe >build\together_test.txt || (type build\together_test.txt & goto failed)
-echo Both tests passed.
+build\portable_test.exe >build\portable_test.txt || (type build\portable_test.txt & goto failed)
+build\bundle_test.exe >build\bundle_test.txt || (type build\bundle_test.txt & goto failed)
+echo The tests passed.
 :install
 rem The new exe puts itself in place, also when the old one is open, and brings the old one back if that fails.
 start "" /wait build\SkyLink.exe --install

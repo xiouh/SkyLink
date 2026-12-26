@@ -18,10 +18,17 @@ namespace fs = std::filesystem;
 namespace skylink {
 namespace {
 
+constexpr wchar_t kIniName[] = L"skylink.ini";
+// The name the port knows this game by: as the last part of --user_data_root it puts Figures, Pictures and Textures beside it
+// instead of under a "Skylanders" folder of its own (portal/data_folder.cpp, IsGameFolderName).
+constexpr wchar_t kGameFolder[] = L"Spyro's Adventure";
+
 fs::path SettingsFile() {
+  const fs::path root = PortableRoot();
+  if (!root.empty()) return root / kIniName;  // beside SkyLink.exe, so the settings travel with the stick
   PWSTR folder = nullptr;
   fs::path path;
-  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder))) path = fs::path(folder) / L"SkyLink" / L"skylink.ini";
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder))) path = fs::path(folder) / L"SkyLink" / kIniName;
   CoTaskMemFree(folder);
   return path;
 }
@@ -34,6 +41,34 @@ std::string Utf8(const fs::path& p) {
 fs::path FromUtf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 
 }  // namespace
+
+fs::path PortableRoot() {
+  std::error_code error;
+  const fs::path folder = SelfPath().parent_path();
+  return fs::exists(folder / kIniName, error) ? folder : fs::path();
+}
+
+fs::path UserDataFolder() {
+  const fs::path root = PortableRoot();
+  return root.empty() ? fs::path() : root / L"UserData";
+}
+
+fs::path GameUserDataRoot() {
+  const fs::path shared = UserDataFolder();
+  return shared.empty() ? fs::path() : shared / kGameFolder;
+}
+
+fs::path ResolveGamePath(const fs::path& root, const fs::path& stored) {
+  if (stored.empty() || root.empty() || stored.is_absolute()) return stored;
+  return (root / stored).lexically_normal();
+}
+
+fs::path StoreGamePath(const fs::path& root, const fs::path& game) {
+  if (game.empty() || root.empty()) return game;
+  const fs::path relative = game.lexically_relative(root);  // empty on another drive
+  if (relative.empty() || *relative.begin() == L"..") return game;  // above the root: it would break when the stick moves
+  return relative;
+}
 
 Settings Settings::Load() {
   Settings s;
@@ -49,10 +84,17 @@ Settings Settings::Load() {
     if (line.rfind("find_internet_address=", 0) == 0) s.find_internet_address = line.substr(22) != "0";
   }
   std::error_code error;
+  s.game = ResolveGamePath(PortableRoot(), s.game);
   if (s.game.empty() || !fs::exists(s.game, error)) {
     s.game.clear();
-    const fs::path built = L"C:\\SSARecomp\\out\\build\\win-amd64-release\\ssarecompiled.exe";
-    if (fs::exists(built, error)) s.game = built;
+    // The portable layout first: Game\ssarecompiled.exe beside SkyLink.exe. Then where the port's own build puts it.
+    for (const fs::path& guess : {SelfPath().parent_path() / L"Game" / L"ssarecompiled.exe",
+                                  fs::path(L"C:\\SSARecomp\\out\\build\\win-amd64-release\\ssarecompiled.exe")}) {
+      if (fs::exists(guess, error)) {
+        s.game = guess;
+        break;
+      }
+    }
   }
   return s;
 }
@@ -63,7 +105,7 @@ void Settings::Save() const {
   std::error_code error;
   fs::create_directories(file.parent_path(), error);
   std::ofstream out(file, std::ios::trunc);
-  out << "game=" << Utf8(game) << "\nfind_internet_address=" << (find_internet_address ? 1 : 0) << "\nmusic_volume=" << int(music_volume * 100 + 0.5f) << "\nmusic_muted=" << (music_muted ? 1 : 0)
+  out << "game=" << Utf8(StoreGamePath(PortableRoot(), game)) << "\nfind_internet_address=" << (find_internet_address ? 1 : 0) << "\nmusic_volume=" << int(music_volume * 100 + 0.5f) << "\nmusic_muted=" << (music_muted ? 1 : 0)
       << "\nown_game=" << (own_game ? 1 : 0) << "\nwelcomed=" << (welcomed ? 1 : 0) << "\n";
 }
 
@@ -91,6 +133,8 @@ Setup CheckSetup(const fs::path& game) {
 }
 
 fs::path LookFolder() {
+  const fs::path shared = UserDataFolder();
+  if (!shared.empty()) return shared / L"Look";
   const fs::path file = SettingsFile();
   return file.empty() ? fs::path() : file.parent_path() / L"Look";
 }
@@ -127,11 +171,19 @@ fs::path TextureTool() {
   return fs::exists(tool, error) ? tool : fs::path();
 }
 
-size_t TexturePackSize() {
+fs::path TexturePackFolder() {
+  // The port looks for the pack under the folder beside its --user_data_root (settings_schema.cpp, UseHdPack).
+  const fs::path shared = UserDataFolder();
+  if (!shared.empty()) return shared / L"Textures" / kGameFolder;
   PWSTR folder = nullptr;
   fs::path pack;
-  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &folder))) pack = fs::path(folder) / L"Skylanders" / L"Textures" / L"Spyro's Adventure";
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &folder))) pack = fs::path(folder) / L"Skylanders" / L"Textures" / kGameFolder;
   CoTaskMemFree(folder);
+  return pack;
+}
+
+size_t TexturePackSize() {
+  const fs::path pack = TexturePackFolder();
   size_t count = 0;
   std::error_code error;
   for (fs::directory_iterator it(pack, error), end; !error && it != end; it.increment(error)) count += it->path().extension() == L".dds";
@@ -142,7 +194,9 @@ std::string StartTextureTool(const fs::path& game) {
   const fs::path tool = TextureTool(), folder = GameFolder(game);
   if (tool.empty()) return "SkyTextures.exe is missing. Run build.bat.";
   if (folder.empty()) return "Choose the game first: its rom folder is needed.";
-  std::wstring command = L"\"" + tool.wstring() + L"\" \"" + (folder / L"rom").wstring() + L"\"";
+  std::wstring command = L"\"" + tool.wstring() + L"\" \"" + (folder / L"rom").wstring() + L"\" \"" + TexturePackFolder().wstring() + L"\"";
+  // Portable: the upscaler is fetched onto the stick as well, so the next PC doesn't download it again.
+  if (const fs::path shared = UserDataFolder(); !shared.empty()) command += L" --upscaler=\"" + (shared / L"Real-ESRGAN").wstring() + L"\"";
   STARTUPINFOW startup{};
   startup.cb = sizeof(startup);
   PROCESS_INFORMATION info{};
@@ -160,6 +214,11 @@ std::string Game::Start(const fs::path& exe) {
   const fs::path folder = GameFolder(exe);
   if (folder.empty()) return "No rom folder with default.xex was found at or above the game's folder.";
   std::wstring command = L"\"" + exe.wstring() + L"\"";
+  // Portable: the saves, figures and pictures go on the stick, not into the Documents of whichever PC this is.
+  if (const fs::path user_data = GameUserDataRoot(); !user_data.empty()) {
+    fs::create_directories(user_data, error);
+    command += L" --user_data_root=\"" + user_data.wstring() + L"\"";
+  }
   STARTUPINFOW startup{};
   startup.cb = sizeof(startup);
   PROCESS_INFORMATION info{};

@@ -14,6 +14,7 @@
 #include <sstream>
 #include <vector>
 
+#include "game.h"
 #include "update.h"
 
 namespace fs = std::filesystem;
@@ -137,6 +138,8 @@ bool NewerVersion(const std::string& a, const std::string& b) {
 }
 
 fs::path Releases::ToolFile() {
+  const fs::path root = PortableRoot();
+  if (!root.empty()) return root / L"SkyTextures.exe";  // on the stick, beside SkyLink.exe
   PWSTR folder = nullptr;
   fs::path path;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder))) path = fs::path(folder) / L"SkyLink" / L"SkyTextures.exe";
