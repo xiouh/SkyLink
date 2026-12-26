@@ -16,7 +16,7 @@ namespace skylink {
 namespace {
 
 constexpr char kPrefix[] = "SKYLINK-";
-constexpr uint8_t kCodeVersion = 1;
+constexpr uint8_t kCodeVersion = 2;  // 2 (SkyLink 0.4.0): with the version and the protocol
 constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 constexpr size_t kMaxCandidates = 20;
 
@@ -87,6 +87,16 @@ bool Plain(const std::string& s) {  // the characters ICE allows in its user nam
   return s.size() >= 4 && s.size() <= 128;
 }
 
+// Digits and dots only: it comes from the other side and is shown and compared.
+bool IsVersion(const std::string& s) {
+  int dots = 0;
+  for (char c : s) {
+    if (c == '.') ++dots;
+    else if (c < '0' || c > '9') return false;
+  }
+  return s.size() >= 5 && s.size() <= 14 && dots == 2;
+}
+
 }  // namespace
 
 std::string EncodeCode(const Code& code) {
@@ -111,12 +121,13 @@ std::string EncodeCode(const Code& code) {
     c.priority = uint32_t(std::strtoul(priority.c_str(), nullptr, 10));
     if (c.port) candidates.push_back(c);
   }
-  if (!Plain(ufrag) || !Plain(pwd) || candidates.empty()) return {};
+  if (!Plain(ufrag) || !Plain(pwd) || candidates.empty() || !IsVersion(code.version)) return {};
 
   std::vector<uint8_t> data{kCodeVersion, uint8_t(code.kind)};
   data.insert(data.end(), code.open_key.begin(), code.open_key.end());
   Put(data, code.answers, 8);
-  for (const std::string* s : {&ufrag, &pwd}) {
+  Put(data, code.protocol, 2);
+  for (const std::string* s : {&code.version, static_cast<const std::string*>(&ufrag), static_cast<const std::string*>(&pwd)}) {
     data.push_back(uint8_t(s->size()));
     data.insert(data.end(), s->begin(), s->end());
   }
@@ -157,16 +168,17 @@ CodeError Decode(const std::string& text, bool join, Code& out) {
   if (sum != uint32_t(Fingerprint(raw.data(), raw.size()))) return CodeError::kDamaged;
 
   Bytes in(std::move(raw));
-  uint64_t version, kind, answers, candidates;
+  uint64_t version, kind, answers, protocol, candidates;
   std::string ufrag, pwd;
   Code code;
   if (!in.Number(version, 1) || !in.Number(kind, 1) || (kind != 1 && kind != 2) || !in.Take(code.open_key.data(), 32) ||
-      !in.Number(answers, 8) || !in.Text(ufrag) || !in.Text(pwd) || !Plain(ufrag) || !Plain(pwd) ||
+      !in.Number(answers, 8) || !in.Number(protocol, 2) || !in.Text(code.version) || !IsVersion(code.version) || !in.Text(ufrag) || !in.Text(pwd) || !Plain(ufrag) || !Plain(pwd) ||
       !in.Number(candidates, 1) || candidates == 0 || candidates > kMaxCandidates) {
     return CodeError::kDamaged;
   }
   code.kind = CodeKind(kind);
   code.answers = answers;
+  code.protocol = uint16_t(protocol);
   std::ostringstream sdp;
   sdp << "a=ice-ufrag:" << ufrag << "\r\na=ice-pwd:" << pwd << "\r\n";
   for (uint64_t i = 0; i < candidates; ++i) {

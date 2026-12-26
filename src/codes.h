@@ -15,6 +15,8 @@ struct Code {
   CodeKind kind = CodeKind::kInvite;
   Key open_key{};
   uint64_t answers = 0;     // a reply: the fingerprint of the invite's key
+  std::string version;      // the SkyLink that made it, "0.4.0"
+  uint16_t protocol = 0;    // wire.h kProtocolVersion: only equal ones understand each other
   std::string description;  // libjuice's local description
 };
 

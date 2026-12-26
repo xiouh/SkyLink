@@ -1,9 +1,14 @@
 #include "game.h"
 
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <vector>
 
 #include "release.h"
 #include "update.h"
@@ -37,6 +42,10 @@ Settings Settings::Load() {
   while (std::getline(in, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("game=", 0) == 0) s.game = FromUtf8(line.substr(5));
+    if (line.rfind("music_volume=", 0) == 0) s.music_volume = float(std::clamp(std::atoi(line.c_str() + 13), 0, 100)) / 100;
+    if (line.rfind("music_muted=", 0) == 0) s.music_muted = line.substr(12) == "1";
+    if (line.rfind("own_game=", 0) == 0) s.own_game = line.substr(9) == "1";
+    if (line.rfind("welcomed=", 0) == 0) s.welcomed = line.substr(9) == "1";
     if (line.rfind("find_internet_address=", 0) == 0) s.find_internet_address = line.substr(22) != "0";
   }
   std::error_code error;
@@ -54,7 +63,8 @@ void Settings::Save() const {
   std::error_code error;
   fs::create_directories(file.parent_path(), error);
   std::ofstream out(file, std::ios::trunc);
-  out << "game=" << Utf8(game) << "\nfind_internet_address=" << (find_internet_address ? 1 : 0) << "\n";
+  out << "game=" << Utf8(game) << "\nfind_internet_address=" << (find_internet_address ? 1 : 0) << "\nmusic_volume=" << int(music_volume * 100 + 0.5f) << "\nmusic_muted=" << (music_muted ? 1 : 0)
+      << "\nown_game=" << (own_game ? 1 : 0) << "\nwelcomed=" << (welcomed ? 1 : 0) << "\n";
 }
 
 fs::path GameFolder(const fs::path& exe) {
@@ -65,10 +75,67 @@ fs::path GameFolder(const fs::path& exe) {
   }
 }
 
+Setup CheckSetup(const fs::path& game) {
+  std::error_code error;
+  if (game.empty() || !fs::exists(game, error)) return Setup::kNoGame;
+  const fs::path folder = GameFolder(game);
+  if (folder.empty()) return Setup::kNoDisc;
+  // The disc the port is made for: docs/game/default.xex.sha256 in SSARecomp.
+  constexpr char kDisc[] = "e195f5130c1e23fb4654baf7c383ef97d02c89aeb7d4389705ae31235646ef7b";
+  const fs::path xex = folder / L"rom" / L"default.xex";
+  if (fs::file_size(xex, error) > (64u << 20) || error) return Setup::kOtherDisc;
+  std::ifstream in(xex, std::ios::binary);
+  std::vector<uint8_t> data(size_t(fs::file_size(xex, error)));
+  in.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size()));
+  return in && Sha256(data) == kDisc ? Setup::kReady : Setup::kOtherDisc;
+}
+
+fs::path LookFolder() {
+  const fs::path file = SettingsFile();
+  return file.empty() ? fs::path() : file.parent_path() / L"Look";
+}
+
+void OpenLookFolder() {
+  const fs::path folder = LookFolder();
+  if (folder.empty()) return;
+  std::error_code error;
+  fs::create_directories(folder, error);
+  const fs::path note = folder / L"READ ME.txt";
+  if (!fs::exists(note, error)) {
+    std::ofstream(note) << "Your own pictures for SkyLink. PNG or JPG, up to 8192 pixels wide.\n"
+                           "They stay on this PC: SkyLink never uploads them or passes them on.\n\n"
+                           "play     behind the Play page\n"
+                           "host     behind the Host page\n"
+                           "join     behind the Join page\n"
+                           "other    behind HD textures, Set up and Settings\n"
+                           "title    instead of the title on the Play page (a PNG with a see-through background looks best)\n"
+                           "stand    instead of the player stand (the same)\n\n"
+                           "For example: play.jpg or title.png. Then choose \"Load my pictures\" in SkyLink's settings.\n"
+                           "To get SkyLink's own picture back, take yours out and load again.\n";
+  }
+  ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void OpenPage(Page page) {
+  ShellExecuteW(nullptr, L"open", page == Page::kGameGuide ? L"https://github.com/xiouh/SSARecomp#getting-started" : L"https://github.com/xiouh/SkyLink/releases/latest",
+                nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 fs::path TextureTool() {
   std::error_code error;
   const fs::path tool = HasSource() ? SelfPath().parent_path() / L"build" / L"SkyTextures.exe" : Releases::ToolFile();
   return fs::exists(tool, error) ? tool : fs::path();
+}
+
+size_t TexturePackSize() {
+  PWSTR folder = nullptr;
+  fs::path pack;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &folder))) pack = fs::path(folder) / L"Skylanders" / L"Textures" / L"Spyro's Adventure";
+  CoTaskMemFree(folder);
+  size_t count = 0;
+  std::error_code error;
+  for (fs::directory_iterator it(pack, error), end; !error && it != end; it.increment(error)) count += it->path().extension() == L".dds";
+  return count;
 }
 
 std::string StartTextureTool(const fs::path& game) {

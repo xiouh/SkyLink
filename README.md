@@ -19,8 +19,14 @@ Double-click `build.bat`. It needs Visual Studio 2022 with "Desktop development 
 `SkyLink.exe` next to it. With its source next to it SkyLink doesn't use the releases: it checks the source each time it opens
 and builds a new version when something changed.
 
-**A new release:** raise `VERSION` in `CMakeLists.txt`, commit, then push a tag of the same number (`git tag v0.3.0`,
-`git push origin main v0.3.0`). GitHub builds, tests and publishes it (`.github/workflows/release.yml`).
+**A new release:** raise `VERSION` in `CMakeLists.txt`, commit, then push a tag of the same number (`git tag v0.8.0`,
+`git push origin main v0.8.0`). GitHub builds, tests and publishes it (`.github/workflows/release.yml`).
+
+## Do I need the game?
+
+To host, to play alone, or to join in your own game: then you need the [PC port](https://github.com/xiouh/SSARecomp) and your own Xbox 360
+disc. SkyLink doesn't come with the game and doesn't link to copies of it. **Friends who join by watching the host's screen need only SkyLink**, in the same
+version as the host: it says so when they differ and fetches the right one.
 
 ## Play together
 
@@ -30,25 +36,46 @@ and builds a new version when something changed.
 
 The friend is player 2 once the host is in a level. Players 3 and 4 need the game's own settings: F4 > Extras.
 
+### Both have the game (experimental)
+
+The friend chooses *Play in my own game* before pasting the invite. Each PC then runs its own game, so the friend sees a sharp
+picture without a screen share's delay. It needs the [prodbyxiouh edition of the port](https://github.com/xiouh/SSARecomp) in the
+same version on both PCs, each built from its owner's own disc.
+
+- On each PC you are player 1 and your friend is player 2, in the Player 2 place only (two players).
+- Each of you loads your own save, puts on your own Skylander and goes to the same level. Your friend's Skylander comes by itself.
+- Controls, places and Skylanders are shared. **Enemies, loot, switches and progress are each game's own**, so they can differ.
+- Your friend's Skylander is put right when it drifts off. Pausing one game doesn't pause the other.
+
 A code works once. Give it only to the person it is for: it holds your IP address.
 
 ## HD textures
 
-*HD textures* on the start screen opens SkyTextures. It reads the textures from your own disc files, enlarges them 4x with
+*HD textures* opens SkyTextures. It reads the textures from your own disc files, enlarges them 4x with
 Real-ESRGAN on your graphics card (45 MB, downloaded once after asking) and puts them into
 `Documents\Skylanders\Textures\Spyro's Adventure`, where the game finds them. In the game, F4 > Graphics > HD textures switches
 them off. To remove them, delete that folder. The pack is made from Activision's art: keep it to yourself.
 
 Normal, light and reflection maps, soft effects and the menus' pictures are left as they are.
 
-## What works, and what doesn't yet (0.3.0)
+## Pictures and music
+
+The scenes are SkyLink's own, modelled and rendered with Blender by the scripts in `tools/`. The title theme isn't part of SkyLink:
+when the port has read it from your own disc, SkyLink plays that file from your PC. Otherwise it plays "Between the Islands", a
+tune made for it (`tools/tune.py`). The loudspeaker in the menu switches the music off; it also stops while you play.
+
+Your own pictures can take the place of SkyLink's: Settings > *Your own pictures*. They are read from a folder on your PC and are
+never part of SkyLink. Please don't add pictures from the games to this repository.
+
+## What works, and what doesn't yet (0.8.0)
 
 | | |
 |---|---|
 | Direct encrypted connection, up to three friends | yes |
 | Controller (Xbox-style) and keyboard, rumble | yes |
 | The game's picture and sound for friends | not yet: share the screen until then |
-| Friends' own Skylanders | not yet: the host places a figure for them |
+| Friends' own Skylanders | when both have the game; otherwise the host places a figure for them |
+| Both have the game | experimental: two players, enemies and loot aren't shared |
 | Two routers that both block direct connections | no: use a VPN together |
 | PlayStation and Switch controllers | only through a tool that makes them Xbox controllers |
 
@@ -59,7 +86,9 @@ Normal, light and reflection maps, soft effects and the menus' pictures are left
 - `src/secure.*`: X25519 keys made fresh for every session, XChaCha20-Poly1305 for every packet.
 - `src/codes.*`: the invite and the reply.
 - `src/coop.*`, `src/pad_block.*`: the friend's controller, into the shared memory the game reads.
+- `src/together.*`, `src/together_block.h`: both have the game. The port's half is `src/hooks/together_hook.cpp` there.
 - `src/main.cpp`: the window.
-- `tests/`: `link_test` (connection, codes, lost and forged packets) and `pad_test` (a controller up to the point the game reads it).
+- `tests/`: `link_test` (connection, codes, lost and forged packets) `pad_test` (a controller up to the point the game reads it)
+  and `together_test` (both have the game, with stand-ins for the two games).
 
 Third-party code and licenses: `LICENSES.md`.

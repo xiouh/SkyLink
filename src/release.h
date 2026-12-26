@@ -7,11 +7,14 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace skylink {
 
 // "0.10.0" is newer than "0.9.2". False for anything that isn't three numbers.
 bool NewerVersion(const std::string& a, const std::string& b);
+
+std::string Sha256(const std::vector<uint8_t>& data);  // in hex, empty when Windows can't
 
 class Releases {
  public:
@@ -21,6 +24,10 @@ class Releases {
   void Start();
   // The version waiting for the next start, else empty.
   std::string ready() const;
+  // Exactly this version instead, asked for because a friend has it; ready() says when it is there. Only a newer one.
+  enum class Wanted { kNone, kFetching, kReady, kFailed };
+  void Want(const std::string& version);
+  Wanted wanted() const { return wanted_; }
   // Starts the new version; true: end this one.
   bool Restart();
 
@@ -32,11 +39,14 @@ class Releases {
 
  private:
   void Work();
+  bool Take(const std::string& version);  // a release's SkyLink.exe into this one's place
   mutable std::mutex mutex_;
+  std::mutex taking_;  // one exe swap at a time
   std::string ready_;
+  std::atomic<Wanted> wanted_{Wanted::kNone};
   std::atomic<Tool> tool_{Tool::kNone};
   std::atomic<bool> stop_{false};
-  std::thread update_, fetch_;
+  std::thread update_, fetch_, want_;
 };
 
 }  // namespace skylink

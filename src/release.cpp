@@ -68,26 +68,6 @@ std::optional<std::vector<uint8_t>> Get(const std::string& url, const std::atomi
   }
 }
 
-std::string Sha256(const std::vector<uint8_t>& data) {
-  BCRYPT_ALG_HANDLE algorithm = nullptr;
-  BCRYPT_HASH_HANDLE hash = nullptr;
-  std::array<uint8_t, 32> sum{};
-  bool ok = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
-            BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) == 0 &&
-            BCryptHashData(hash, const_cast<PUCHAR>(data.data()), ULONG(data.size()), 0) == 0 &&
-            BCryptFinishHash(hash, sum.data(), ULONG(sum.size()), 0) == 0;
-  if (hash) BCryptDestroyHash(hash);
-  if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
-  if (!ok) return {};
-  std::string text;
-  for (uint8_t b : sum) {
-    char two[3];
-    std::snprintf(two, sizeof(two), "%02x", b);
-    text += two;
-  }
-  return text;
-}
-
 struct Release {
   std::string version;
   std::string sum_of(const std::string& file) const {
@@ -98,13 +78,15 @@ struct Release {
   std::string rest;
 };
 
-std::optional<Release> Latest(const std::atomic<bool>& stop) {
-  const auto data = Get(SKYLINK_RELEASES "latest/download/version.txt", stop);
+// The newest release, or the one of that version.
+std::optional<Release> Find(const std::string& version, const std::atomic<bool>& stop) {
+  const auto data = Get(version.empty() ? std::string(SKYLINK_RELEASES "latest/download/version.txt")
+                                        : SKYLINK_RELEASES "download/v" + version + "/version.txt", stop);
   if (!data || data->size() > 4096) return std::nullopt;
   std::istringstream in(std::string(data->begin(), data->end()));
   Release r;
   in >> r.version;
-  if (!NewerVersion(r.version, "0.0.0")) return std::nullopt;
+  if (!NewerVersion(r.version, "0.0.0") || (!version.empty() && r.version != version)) return std::nullopt;
   std::getline(in, r.rest, '\0');
   return r;
 }
@@ -127,6 +109,26 @@ bool Write(const fs::path& file, const std::vector<uint8_t>& data) {
 
 }  // namespace
 
+std::string Sha256(const std::vector<uint8_t>& data) {
+  BCRYPT_ALG_HANDLE algorithm = nullptr;
+  BCRYPT_HASH_HANDLE hash = nullptr;
+  std::array<uint8_t, 32> sum{};
+  bool ok = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
+            BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) == 0 &&
+            BCryptHashData(hash, const_cast<PUCHAR>(data.data()), ULONG(data.size()), 0) == 0 &&
+            BCryptFinishHash(hash, sum.data(), ULONG(sum.size()), 0) == 0;
+  if (hash) BCryptDestroyHash(hash);
+  if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+  if (!ok) return {};
+  std::string text;
+  for (uint8_t b : sum) {
+    char two[3];
+    std::snprintf(two, sizeof(two), "%02x", b);
+    text += two;
+  }
+  return text;
+}
+
 bool NewerVersion(const std::string& a, const std::string& b) {
   int x[3], y[3], end = 0;
   if (std::sscanf(a.c_str(), "%d.%d.%d%n", &x[0], &x[1], &x[2], &end) != 3 || size_t(end) != a.size()) return false;
@@ -148,7 +150,7 @@ void Releases::Start() {
 }
 
 void Releases::Work() {
-  const auto release = Latest(stop_);
+  const auto release = Find({}, stop_);
   if (!release) return;
   std::error_code error;
   // An older texture program is dropped with its version: the next click fetches the new one.
@@ -159,14 +161,31 @@ void Releases::Work() {
     const std::string sum = release->sum_of("SkyTextures.exe");
     if (!sum.empty() && Sha256(have) != sum) fs::remove(ToolFile(), error);
   }
-  if (!NewerVersion(release->version, SKYLINK_VERSION)) return;
-  const auto data = Fetch(*release, "SkyLink.exe", stop_);
-  if (!data) return;
+  if (NewerVersion(release->version, SKYLINK_VERSION)) Take(release->version);
+}
+
+bool Releases::Take(const std::string& version) {
+  std::lock_guard one(taking_);
+  const std::string have = ready();
+  if (have == version || NewerVersion(have, version)) return true;
+  const auto release = Find(version, stop_);
+  const auto data = release ? Fetch(*release, "SkyLink.exe", stop_) : std::nullopt;
+  if (!data) return false;
   const fs::path self = SelfPath(), incoming = self.wstring() + L".new";
-  if (!Write(incoming, *data)) { fs::remove(incoming, error); return; }
-  if (!Replace(self, incoming)) return;
+  std::error_code error;
+  if (!Write(incoming, *data)) { fs::remove(incoming, error); return false; }
+  // The one waiting already isn't running, so it can simply go; the running one is under its old name then.
+  if (!have.empty() ? !MoveFileExW(incoming.c_str(), self.c_str(), MOVEFILE_REPLACE_EXISTING) : !Replace(self, incoming)) return false;
   std::lock_guard lock(mutex_);
-  ready_ = release->version;
+  ready_ = version;
+  return true;
+}
+
+void Releases::Want(const std::string& version) {
+  if (wanted_ == Wanted::kFetching || HasSource() || !NewerVersion(version, SKYLINK_VERSION)) return;
+  if (want_.joinable()) want_.join();
+  wanted_ = Wanted::kFetching;
+  want_ = std::thread([this, version] { wanted_ = Take(version) ? Wanted::kReady : Wanted::kFailed; });
 }
 
 std::string Releases::ready() const {
@@ -191,7 +210,7 @@ void Releases::FetchTool() {
   if (fetch_.joinable()) fetch_.join();
   tool_ = Tool::kFetching;
   fetch_ = std::thread([this] {
-    const auto release = Latest(stop_);
+    const auto release = Find({}, stop_);
     const auto data = release ? Fetch(*release, "SkyTextures.exe", stop_) : std::nullopt;
     const fs::path file = ToolFile(), part = file.wstring() + L".part";
     std::error_code error;
@@ -206,6 +225,7 @@ Releases::~Releases() {
   stop_ = true;
   if (update_.joinable()) update_.join();
   if (fetch_.joinable()) fetch_.join();
+  if (want_.joinable()) want_.join();
 }
 
 }  // namespace skylink

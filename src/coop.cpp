@@ -5,11 +5,24 @@
 
 namespace skylink {
 
-Host::Host() {
+Host::Host() : together_(std::make_unique<Together>(*places_[0].session)) {
   for (size_t i = 0; i < places_.size(); ++i) {
     // The game's heartbeat is written only when something came from the friend: when the line drops, the game itself
     // lets go of the friend's buttons.
     places_[i].session->on_pad = [this, i](const PadState& pad) { places_[i].pad.Write(pad); };
+    // A friend who has the game too says so by sending this. Only the first place can: the game's own player 2.
+    places_[i].session->on_together = [this, i, told = 0ull](const TogetherState& state) mutable {
+      if (i == 0) {
+        together_->Start();
+        together_->Received(state);
+      } else if (GetTickCount64() - told > 500) {
+        told = GetTickCount64();
+        TogetherState no;
+        no.flags = kTogetherSeat;
+        places_[i].session->SendTogether(no);
+      }
+    };
+    if (i == 0) places_[i].session->on_figure = [this](uint32_t count, const uint8_t* figure) { together_->ReceivedFigure(count, figure); };
   }
   worker_ = std::thread([this] {
     Rumble last[kFriendSlots];
@@ -27,6 +40,7 @@ Host::Host() {
           place.session->SendRumble(now);
         } else if (phase == Phase::kEnded || phase == Phase::kLost) {
           place.pad.Disconnect();
+          if (i == 0) together_->End();
         }
       }
       Sleep(15);
@@ -41,6 +55,7 @@ Host::~Host() {
     place.session->Close();
     place.pad.Disconnect();
   }
+  together_.reset();
 }
 
 bool Host::Invite(int slot, const Network& network, std::string& why) {
@@ -58,6 +73,7 @@ bool Host::Invite(int slot, const Network& network, std::string& why) {
 
 void Host::Remove(int slot) {
   places_[size_t(slot)].session->Close();
+  if (slot == 0) together_->End();
   places_[size_t(slot)].pad.Disconnect();
 }
 
@@ -67,7 +83,9 @@ int Host::connected() const {
   return count;
 }
 
-Guest::Guest() {
+Guest::Guest() : together_(std::make_unique<Together>(session)) {
+  session.on_together = [this](const TogetherState& state) { together_->Received(state); };
+  session.on_figure = [this](uint32_t count, const uint8_t* figure) { together_->ReceivedFigure(count, figure); };
   session.on_rumble = [this](const Rumble& r) {
     std::lock_guard lock(mutex_);
     rumble_ = r;
@@ -80,6 +98,12 @@ Guest::Guest() {
     Rumble shaking;
     unsigned long long sent = 0;
     while (!stop_) {
+      if (own_game_) {  // the game itself reads the controller
+        const Phase phase = session.phase();
+        if (phase == Phase::kEnded || phase == Phase::kLost) together_->End();
+        Sleep(50);
+        continue;
+      }
       PadState now;
       has_controller = pad.Read(now);
       if (keyboard) now = Merge(now, ReadKeyboard());
@@ -109,6 +133,13 @@ Guest::~Guest() {
   stop_ = true;
   worker_.join();
   session.Close();
+  together_.reset();
+}
+
+void Guest::UseOwnGame(bool own) {
+  own_game_ = own;
+  if (own) together_->Start();
+  else together_->End();
 }
 
 PadState Guest::shown() const {

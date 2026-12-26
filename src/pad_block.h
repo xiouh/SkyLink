@@ -35,7 +35,8 @@ class PadSlot {
   PadSlot& operator=(const PadSlot&) = delete;
 
   // Keeps the block until the launcher ends: the game opens it once and never looks for a new one.
-  bool Open(int slot);
+  // `name`: tests only.
+  bool Open(int slot, const wchar_t* name = nullptr);
   // Another program (Core of Light's Play together) feeds this slot right now.
   bool TakenByOther() const;
   void Write(const PadState& pad);

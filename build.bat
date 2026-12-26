@@ -17,6 +17,7 @@ echo.
 echo Testing...
 build\link_test.exe >build\link_test.txt || (type build\link_test.txt & goto failed)
 build\pad_test.exe >build\pad_test.txt || (type build\pad_test.txt & goto failed)
+build\together_test.exe >build\together_test.txt || (type build\together_test.txt & goto failed)
 echo Both tests passed.
 :install
 rem The new exe puts itself in place, also when the old one is open, and brings the old one back if that fails.

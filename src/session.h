@@ -48,6 +48,8 @@ class Session {
   // What came from the other side, on a network thread. Set before Start.
   std::function<void(const PadState&)> on_pad;
   std::function<void(const Rumble&)> on_rumble;
+  std::function<void(const TogetherState&)> on_together;  // both sides
+  std::function<void(uint32_t, const uint8_t*)> on_figure;  // kFigureBytes of it
 
   bool StartHost(const Network& network);
   CodeError StartGuest(const Network& network, const std::string& invite);
@@ -63,6 +65,8 @@ class Session {
 
   void SendPad(const PadState& pad);
   void SendRumble(const Rumble& rumble);
+  void SendTogether(const TogetherState& state);
+  void SendFigure(uint32_t count, const uint8_t* figure);
 
   // Tests only: every outgoing encrypted packet passes here first, false drops it.
   std::function<bool(std::vector<uint8_t>&)> test_outgoing;
@@ -87,7 +91,7 @@ class Session {
   SecureChannel channel_;
   bool secure_ = false, path_open_ = false;
   double ping_ms_ = -1;
-  uint32_t pad_sent_ = 0, pad_seen_ = 0, rumble_sent_ = 0, rumble_seen_ = 0;
+  uint32_t pad_sent_ = 0, pad_seen_ = 0, rumble_sent_ = 0, rumble_seen_ = 0, together_sent_ = 0, together_seen_ = 0;
   Clock::time_point opened_{}, connecting_since_{}, last_heard_{};
 
   std::thread ticker_;

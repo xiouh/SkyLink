@@ -52,6 +52,8 @@ static void Codes() {
   code.kind = CodeKind::kReply;
   code.answers = 0x1122334455667788;
   code.open_key.fill(7);
+  code.version = "0.12.3";
+  code.protocol = 9;
   code.description = "a=ice-ufrag:ab+/\r\na=ice-pwd:0123456789012345678901\r\n"
                      "a=candidate:1 1 UDP 2122317823 192.168.1.20 50000 typ host\r\n"
                      "a=candidate:2 1 UDP 2122317000 2001:db8::1 50000 typ host\r\n"
@@ -59,6 +61,7 @@ static void Codes() {
   const std::string text = EncodeCode(code);
   std::printf("  a code with three addresses: %zu characters\n", text.size());
   CHECK(DecodeCode(text, back) == CodeError::kNone && back.answers == code.answers && back.open_key == code.open_key);
+  CHECK(back.version == "0.12.3" && back.protocol == 9);
   CHECK(back.kind == CodeKind::kReply && back.description.find("2001:db8::1 50000 typ host") != std::string::npos);
   CHECK(back.description.find("203.0.113.9 61000 typ srflx") != std::string::npos);
   CHECK(DecodeCode("here you go: " + text + "  see you\n", back) == CodeError::kNone);
@@ -76,7 +79,7 @@ static void Codes() {
   CHECK(wrong == 0);
   std::srand(1);
   for (int i = 0; i < 20000; ++i) {  // nonsense must not crash
-    std::string t = "SKYLINK-AQ";
+    std::string t = "SKYLINK-Ag";
     for (int k = std::rand() % 200; k > 0; --k) t += char(33 + std::rand() % 90);
     DecodeCode(t, back);
   }
@@ -151,6 +154,16 @@ static void Wrong() {
   CHECK(host.phase() == Phase::kCodeReady);  // still usable
   Session again;
   CHECK(again.StartGuest(local, guest.code()) == CodeError::kNotACode);
+
+  // A friend whose SkyLink speaks another protocol is told so, and the invite stays usable.
+  Code odd;
+  DecodeCode(guest.code(), odd);
+  odd.protocol = 99;
+  CHECK(host.AcceptReply(EncodeCode(odd), mixed) == CodeError::kOtherVersion && host.phase() == Phase::kCodeReady);
+  odd.kind = CodeKind::kInvite;
+  CHECK(again.StartGuest(local, EncodeCode(odd)) == CodeError::kOtherVersion);
+  // An invite from SkyLink 0.3.0.
+  CHECK(DecodeCode("SKYLINK-AQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", odd) == CodeError::kOtherVersion);
 
   Session h, g;
   CHECK(Connect(h, g));

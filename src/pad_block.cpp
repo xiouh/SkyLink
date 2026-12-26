@@ -10,10 +10,10 @@ constexpr const wchar_t* kNames[kFriendSlots] = {L"Local\\SkylandersNetworkPad",
                                                  L"Local\\SkylandersNetworkPad3"};
 }  // namespace
 
-bool PadSlot::Open(int slot) {
+bool PadSlot::Open(int slot, const wchar_t* name) {
   if (block_) return true;
   if (slot < 0 || slot >= kFriendSlots) return false;
-  mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(PadBlock), kNames[slot]);
+  mapping_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(PadBlock), name ? name : kNames[slot]);
   if (!mapping_) return false;
   block_ = static_cast<PadBlock*>(MapViewOfFile(mapping_, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(PadBlock)));
   if (!block_) {

@@ -4,6 +4,8 @@
   `thirdparty/libjuice/README-SKYLINK.md`. If you pass on SkyLink.exe, also offer the source of these files.
 - **Monocypher** (Loup Vaillant): BSD-2-Clause or CC0, `thirdparty/monocypher/LICENCE.md`.
 - **Dear ImGui** (Omar Cornut): MIT, `thirdparty/imgui/LICENSE.txt`.
+- **Paytone One** (The Paytone Project Authors) and **Varela Round** (The Varela Round Project Authors): fonts, SIL Open Font License 1.1, `src/art/*-OFL.txt`.
+- **miniaudio** (David Reid): MIT No Attribution or public domain, `thirdparty/miniaudio/LICENSE`.
 - **stb** (Sean Barrett and others): MIT or public domain, `thirdparty/stb/LICENSE`.
 - **xxHash** (Yann Collet): BSD-2-Clause, `thirdparty/xxhash/LICENSE`.
 - **Real-ESRGAN** (Xintao Wang and others) isn't part of this: SkyTextures downloads its release. BSD-3-Clause.

@@ -70,6 +70,8 @@ void Session::MakeCode() {
     Code code;
     code.kind = host_ ? CodeKind::kInvite : CodeKind::kReply;
     code.open_key = keys_.open;
+    code.version = SKYLINK_VERSION;
+    code.protocol = kProtocolVersion;
     if (!host_) code.answers = Fingerprint(invite_key_.data(), invite_key_.size());
     if (got) code.description = description;
     outside_ = code.description.find("typ srflx") != std::string::npos;
@@ -98,6 +100,7 @@ CodeError Session::StartGuest(const Network& network, const std::string& text) {
   const CodeError error = DecodeCode(text, invite);
   if (error != CodeError::kNone) return error;
   if (invite.kind != CodeKind::kInvite) return CodeError::kNotACode;
+  if (invite.protocol != kProtocolVersion) return CodeError::kOtherVersion;
   Close();
   if (!Open(network, false)) return CodeError::kNone;
   {
@@ -125,6 +128,7 @@ CodeError Session::AcceptReply(const std::string& text, bool& other_invite) {
   const CodeError error = DecodeCode(text, reply);
   if (error != CodeError::kNone) return error;
   if (reply.kind != CodeKind::kReply) return CodeError::kNotACode;
+  if (reply.protocol != kProtocolVersion) return CodeError::kOtherVersion;
   {
     std::lock_guard lock(mutex_);
     if (!host_ || phase_ != Phase::kCodeReady) return CodeError::kNotACode;
@@ -167,7 +171,7 @@ void Session::Close() {
   reason_.clear();
   outside_ = secure_ = path_open_ = stop_ = false;
   ping_ms_ = -1;
-  pad_sent_ = pad_seen_ = rumble_sent_ = rumble_seen_ = 0;
+  pad_sent_ = pad_seen_ = rumble_sent_ = rumble_seen_ = together_sent_ = together_seen_ = 0;
 }
 
 void Session::SetEnd(Phase phase, const std::string& reason) {
@@ -277,6 +281,24 @@ void Session::Received(const uint8_t* data, size_t size) {
       if (on_rumble) on_rumble(rumble);
       return;
     }
+    case Msg::kTogether: {
+      uint32_t sequence;
+      const auto state = UnpackTogether(r, sequence);
+      if (!state) return;
+      {
+        std::lock_guard lock(mutex_);
+        if (!Newer(sequence, together_seen_)) return;
+        together_seen_ = sequence;
+      }
+      if (on_together) on_together(*state);
+      return;
+    }
+    case Msg::kFigure: {
+      const uint32_t count = r.U32();
+      if (!r.ok() || plain->size() != 5 + kFigureBytes) return;
+      if (on_figure) on_figure(count, plain->data() + 5);
+      return;
+    }
     case Msg::kPing: {
       const uint64_t stamp = r.U64();
       if (!r.ok()) return;
@@ -323,6 +345,24 @@ void Session::SendRumble(const Rumble& rumble) {
   w.U32(sequence);
   w.U16(rumble.left);
   w.U16(rumble.right);
+  Send(w);
+}
+
+void Session::SendTogether(const TogetherState& state) {
+  uint32_t sequence;
+  {
+    std::lock_guard lock(mutex_);
+    if (phase_ != Phase::kConnected) return;
+    sequence = ++together_sent_;
+  }
+  Send(PackTogether(sequence, state));
+}
+
+void Session::SendFigure(uint32_t count, const uint8_t* figure) {
+  if (phase() != Phase::kConnected) return;
+  Writer w(Msg::kFigure);
+  w.U32(count);
+  for (size_t i = 0; i < kFigureBytes; ++i) w.U8(figure[i]);
   Send(w);
 }
 
