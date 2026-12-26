@@ -69,7 +69,7 @@ tune made for it (`tools/tune.py`). The loudspeaker in the menu switches the mus
 Your own pictures can take the place of SkyLink's: Settings > *Your own pictures*. They are read from a folder on your PC and are
 never part of SkyLink. Please don't add pictures from the games to this repository.
 
-## What works, and what doesn't yet (0.8.0)
+## What works, and what doesn't yet (0.9.0)
 
 | | |
 |---|---|
