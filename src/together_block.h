@@ -11,13 +11,16 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace skylink {
 
 inline constexpr const wchar_t* kTogetherName = L"Local\\SkyLinkTogether";
 inline constexpr uint32_t kTogetherMagic = 0x544C4B53;  // "SKLT"
-inline constexpr uint32_t kTogetherVersion = 1;
+inline constexpr uint32_t kTogetherVersion = 2;
 inline constexpr uint32_t kTogetherFigure = 1024;
+inline constexpr uint32_t kTogetherEventName = 56;  // the longest loot name on the disc is 49 characters
+inline constexpr uint32_t kTogetherEvents = 32;     // how many of this side's last events are there to be read
 
 enum TogetherFlags : uint32_t {
   kTogetherGame = 1,    // a game with this part in it runs
@@ -27,6 +30,13 @@ enum TogetherFlags : uint32_t {
   kTogetherPlaced = 16,  // player 1 stands somewhere: x, y, z count
   kTogetherOther = 32,  // the friend's Skylander is in this game as player 2
   kTogetherSeat = 64,   // SkyLink only: the friend isn't in the first place, which alone can do this
+};
+
+// Something a game's own world lost that the friend's should lose too: a piece of loot one of them took. Each game finds
+// it again by the name the level's own data gives it, which is the same name in both games.
+struct TogetherEvent {
+  uint32_t level;                 // the game's hash of the level's name: the same name in another level is another thing
+  char name[kTogetherEventName];  // NUL-terminated
 };
 
 // One player as their own game has them. `sequence` is odd while it is being written.
@@ -41,6 +51,8 @@ struct TogetherSide {
   int16_t lx, ly, rx, ry;
   uint32_t figure_count;  // counts up when `figure` is another Skylander; 0: none yet
   uint8_t figure[kTogetherFigure];
+  uint32_t event_count;                   // how many events this side has had in all; a reader keeps its own count
+  TogetherEvent events[kTogetherEvents];  // event n is at n % kTogetherEvents, so only the last ones are still there
 };
 
 struct TogetherBlock {
@@ -51,7 +63,30 @@ struct TogetherBlock {
   uint32_t moves;       // written by the game: how often the friend's Skylander was set right
   float apart;          // and how far it is from where the friend has it now; below 0: not known
 };
-static_assert(sizeof(TogetherSide) == 1072 && sizeof(TogetherBlock) == 2160);
+static_assert(sizeof(TogetherEvent) == 60 && sizeof(TogetherSide) == 3000 && sizeof(TogetherBlock) == 6016);
+
+// Puts one event in. A name that doesn't fit is left out, and says so, rather than being cut short into another name.
+inline bool TogetherEventPut(TogetherSide& side, uint32_t level, const char* name) {
+  const size_t length = name ? std::strlen(name) : 0;
+  if (length == 0 || length >= kTogetherEventName) return false;
+  TogetherEvent& event = side.events[side.event_count % kTogetherEvents];
+  event.level = level;
+  std::memset(event.name, 0, sizeof(event.name));
+  std::memcpy(event.name, name, length);
+  ++side.event_count;
+  return true;
+}
+
+// The first event a reader that has seen `seen` of them can still read: what came before has been written over, and a
+// side that started afresh (fewer than the reader has seen) is read from its own start.
+inline uint32_t TogetherEventFrom(const TogetherSide& side, uint32_t seen) {
+  if (seen > side.event_count) return side.event_count > kTogetherEvents ? side.event_count - kTogetherEvents : 0;
+  return side.event_count - seen > kTogetherEvents ? side.event_count - kTogetherEvents : seen;
+}
+
+inline const TogetherEvent& TogetherEventAt(const TogetherSide& side, uint32_t n) {
+  return side.events[n % kTogetherEvents];
+}
 
 inline bool TogetherFresh(const TogetherSide& s, uint64_t now_ms) {
   return (s.flags & kTogetherGame) && (s.heartbeat_ms >= now_ms || now_ms - s.heartbeat_ms < 1000);

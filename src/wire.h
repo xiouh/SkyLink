@@ -6,12 +6,14 @@
 #include <cstring>
 #include <optional>
 
+#include "together_block.h"
+
 namespace skylink {
 
 // Raise when a message changes: two different versions refuse each other with a clear text.
-inline constexpr uint16_t kProtocolVersion = 2;  // 2: both have the game (0.8.0)
+inline constexpr uint16_t kProtocolVersion = 3;  // 3: the same chests and treasure in both games
 
-enum class Msg : uint8_t { kHello = 1, kPad = 2, kRumble = 3, kPing = 4, kPong = 5, kBye = 6, kTogether = 7, kFigure = 8 };
+enum class Msg : uint8_t { kHello = 1, kPad = 2, kRumble = 3, kPing = 4, kPong = 5, kBye = 6, kTogether = 7, kFigure = 8, kLoot = 9 };
 
 // A controller, with XINPUT_GAMEPAD's fields and button bits.
 struct PadState {
@@ -33,7 +35,10 @@ struct TogetherState {
   PadState pad;
   uint32_t figure_count = 0;  // which Skylander is on; its data goes in a message of its own
   uint32_t have_figure = 0;   // the other side's count this side has the data of
+  uint32_t loot_count = 0;    // how much loot this side's game has lost; the pieces go in messages of their own
+  uint32_t have_loot = 0;     // how many of the other side's pieces this side has taken in
 };
+inline constexpr size_t kLootAtOnce = 8;  // how many pieces of loot fit in one message
 inline constexpr size_t kFigureBytes = 1024;
 
 class Writer {
@@ -120,7 +125,36 @@ inline Writer PackTogether(uint32_t sequence, const TogetherState& s) {
   PutPad(w, s.pad);
   w.U32(s.figure_count);
   w.U32(s.have_figure);
+  w.U32(s.loot_count);
+  w.U32(s.have_loot);
   return w;
+}
+
+// Loot one game's player took, from `from` on: the friend's game takes the same pieces away. Sent again until the other
+// side says it has them, because a packet can be lost.
+inline Writer PackLoot(uint32_t from, const TogetherEvent* events, size_t count) {
+  Writer w(Msg::kLoot);
+  w.U32(from);
+  w.U8(uint8_t(count < kLootAtOnce ? count : kLootAtOnce));
+  for (size_t at = 0; at < count && at < kLootAtOnce; ++at) {
+    w.U32(events[at].level);
+    for (size_t c = 0; c < kTogetherEventName; ++c) w.U8(uint8_t(events[at].name[c]));
+  }
+  return w;
+}
+
+// Into `events`, which holds kLootAtOnce; `count` is how many came. The names come back NUL-ended whatever was sent.
+inline bool UnpackLoot(Reader& r, uint32_t& from, TogetherEvent* events, size_t& count) {
+  from = r.U32();
+  const uint8_t came = r.U8();
+  if (!r.ok() || came > kLootAtOnce) return false;
+  for (uint8_t at = 0; at < came; ++at) {
+    events[at].level = r.U32();
+    for (size_t c = 0; c < kTogetherEventName; ++c) events[at].name[c] = char(r.U8());
+    events[at].name[kTogetherEventName - 1] = '\0';
+  }
+  count = came;
+  return r.ok();
 }
 
 inline std::optional<TogetherState> UnpackTogether(Reader& r, uint32_t& sequence) {
@@ -134,6 +168,8 @@ inline std::optional<TogetherState> UnpackTogether(Reader& r, uint32_t& sequence
   s.pad = TakePad(r);
   s.figure_count = r.U32();
   s.have_figure = r.U32();
+  s.loot_count = r.U32();
+  s.have_loot = r.U32();
   if (!r.ok()) return std::nullopt;
   return s;
 }

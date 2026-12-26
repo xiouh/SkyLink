@@ -79,6 +79,8 @@ int main() {
   host.on_figure = [&](uint32_t n, const uint8_t* f) { at_host.ReceivedFigure(n, f); };
   guest.on_together = [&](const TogetherState& s) { at_guest.Received(s); };
   guest.on_figure = [&](uint32_t n, const uint8_t* f) { at_guest.ReceivedFigure(n, f); };
+  host.on_loot = [&](uint32_t from, const TogetherEvent* e, size_t n) { at_host.ReceivedLoot(from, e, n); };
+  guest.on_loot = [&](uint32_t from, const TogetherEvent* e, size_t n) { at_guest.ReceivedLoot(from, e, n); };
   const Network local{"", 0};
   CHECK(host.StartHost(local));
   CHECK(Wait([&] { return !host.code().empty(); }, 5000));
@@ -116,6 +118,26 @@ int main() {
   for (auto& f : y.mine.figure) f ^= 0x55;
   ++y.mine.figure_count;
   CHECK(run([&] { return x.figure[3] == request + 1; }, 5000) && !std::memcmp(x.figure + 5, y.mine.figure, kFigureBytes));
+  // The loot one game's player took reaches the friend's game, in order, and is taken in only once.
+  CHECK(TogetherEventPut(y.mine, level, "Chest_2_") && TogetherEventPut(y.mine, level, "gem_emerald_3_"));
+  CHECK(run([&] { return x.block->theirs.event_count == 2; }, 5000));
+  CHECK(!std::strcmp(TogetherEventAt(x.block->theirs, 0).name, "Chest_2_"));
+  CHECK(TogetherEventAt(x.block->theirs, 1).level == level &&
+        !std::strcmp(TogetherEventAt(x.block->theirs, 1).name, "gem_emerald_3_"));
+  run([] { return false; }, 700);
+  CHECK(x.block->theirs.event_count == 2);  // sent again until the other side has it, but taken in once
+  CHECK(y.block->theirs.event_count == 0);  // and only the way it was sent
+  char too_long[kTogetherEventName + 8];
+  std::memset(too_long, 'a', sizeof(too_long) - 1);
+  too_long[sizeof(too_long) - 1] = '\0';
+  CHECK(!TogetherEventPut(y.mine, level, too_long) && y.mine.event_count == 2);  // left out, not cut short
+  // Past the ring's end only the last ones are still there, and a side that starts afresh is read from its own start.
+  TogetherSide ring{};
+  for (uint32_t i = 0; i < kTogetherEvents + 5; ++i) TogetherEventPut(ring, level, "Chest_1_");
+  CHECK(TogetherEventFrom(ring, 0) == 5 && TogetherEventFrom(ring, 7) == 7);
+  CHECK(TogetherEventFrom(ring, ring.event_count) == ring.event_count);
+  CHECK(TogetherEventFrom(ring, ring.event_count + 9) == 5);
+
   y.mine.flags |= kTogetherScene;
   CHECK(run([&] { return x.pad->buttons == 0; }, 1000));  // a cutscene in one game only
   y.mine.flags &= ~uint32_t(kTogetherScene);
