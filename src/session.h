@@ -50,6 +50,7 @@ class Session {
   std::function<void(const Rumble&)> on_rumble;
   std::function<void(const TogetherState&)> on_together;  // both sides
   std::function<void(uint32_t, const uint8_t*)> on_figure;  // kFigureBytes of it
+  std::function<void(uint32_t, const TogetherEvent*, size_t)> on_loot;  // loot the friend took, from that one on
 
   bool StartHost(const Network& network);
   CodeError StartGuest(const Network& network, const std::string& invite);
@@ -67,6 +68,7 @@ class Session {
   void SendRumble(const Rumble& rumble);
   void SendTogether(const TogetherState& state);
   void SendFigure(uint32_t count, const uint8_t* figure);
+  void SendLoot(uint32_t from, const TogetherEvent* events, size_t count);
 
   // Tests only: every outgoing encrypted packet passes here first, false drops it.
   std::function<bool(std::vector<uint8_t>&)> test_outgoing;

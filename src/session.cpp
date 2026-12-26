@@ -299,6 +299,14 @@ void Session::Received(const uint8_t* data, size_t size) {
       if (on_figure) on_figure(count, plain->data() + 5);
       return;
     }
+    case Msg::kLoot: {
+      uint32_t from = 0;
+      size_t count = 0;
+      TogetherEvent events[kLootAtOnce] = {};
+      if (!UnpackLoot(r, from, events, count)) return;
+      if (on_loot && count) on_loot(from, events, count);
+      return;
+    }
     case Msg::kPing: {
       const uint64_t stamp = r.U64();
       if (!r.ok()) return;
@@ -364,6 +372,11 @@ void Session::SendFigure(uint32_t count, const uint8_t* figure) {
   w.U32(count);
   for (size_t i = 0; i < kFigureBytes; ++i) w.U8(figure[i]);
   Send(w);
+}
+
+void Session::SendLoot(uint32_t from, const TogetherEvent* events, size_t count) {
+  if (phase() != Phase::kConnected || count == 0) return;
+  Send(PackLoot(from, events, count));
 }
 
 Phase Session::phase() const { std::lock_guard lock(mutex_); return phase_; }

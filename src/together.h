@@ -41,6 +41,8 @@ class Together {
   // From the session, on its network thread.
   void Received(const TogetherState& state);
   void ReceivedFigure(uint32_t count, const uint8_t* figure);
+  // Loot the friend's player took, their `from`-th event on: this game takes the same pieces away.
+  void ReceivedLoot(uint32_t from, const TogetherEvent* events, size_t count);
   TogetherStatus status() const;
 
  private:
@@ -61,6 +63,8 @@ class Together {
   TogetherSide theirs_{};
   bool heard_ = false, refused_ = false;
   uint32_t have_mine_ = 0;  // the figure count the friend says they have of ours
+  uint32_t have_loot_ = 0;  // how much of this game's lost loot the friend says they have
+  uint32_t their_next_ = 0;  // the friend's next piece of loot this side is waiting for
   std::thread worker_;
 };
 

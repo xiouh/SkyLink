@@ -22,7 +22,12 @@ Host::Host() : together_(std::make_unique<Together>(*places_[0].session)) {
         places_[i].session->SendTogether(no);
       }
     };
-    if (i == 0) places_[i].session->on_figure = [this](uint32_t count, const uint8_t* figure) { together_->ReceivedFigure(count, figure); };
+    if (i == 0) {
+      places_[i].session->on_figure = [this](uint32_t count, const uint8_t* figure) { together_->ReceivedFigure(count, figure); };
+      places_[i].session->on_loot = [this](uint32_t from, const TogetherEvent* events, size_t count) {
+        together_->ReceivedLoot(from, events, count);
+      };
+    }
   }
   worker_ = std::thread([this] {
     Rumble last[kFriendSlots];
@@ -86,6 +91,9 @@ int Host::connected() const {
 Guest::Guest() : together_(std::make_unique<Together>(session)) {
   session.on_together = [this](const TogetherState& state) { together_->Received(state); };
   session.on_figure = [this](uint32_t count, const uint8_t* figure) { together_->ReceivedFigure(count, figure); };
+  session.on_loot = [this](uint32_t from, const TogetherEvent* events, size_t count) {
+    together_->ReceivedLoot(from, events, count);
+  };
   session.on_rumble = [this](const Rumble& r) {
     std::lock_guard lock(mutex_);
     rumble_ = r;

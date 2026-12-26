@@ -94,7 +94,7 @@ void Together::End() {
   theirs_ = {};
   WriteTheirs();
   heard_ = refused_ = false;
-  have_mine_ = 0;
+  have_mine_ = have_loot_ = their_next_ = 0;
 }
 
 bool Together::ReadMine(TogetherSide& out) const {
@@ -135,6 +135,7 @@ void Together::Received(const TogetherState& s) {
   refused_ = (s.flags & kTogetherSeat) != 0;
   if (refused_) return;
   have_mine_ = s.have_figure;
+  have_loot_ = s.have_loot;
   theirs_.flags = s.flags;
   theirs_.heartbeat_ms = GetTickCount64();
   theirs_.level = s.level;
@@ -154,6 +155,19 @@ void Together::Received(const TogetherState& s) {
   else pad_.Disconnect();
 }
 
+void Together::ReceivedLoot(uint32_t from, const TogetherEvent* events, size_t count) {
+  std::lock_guard lock(mutex_);
+  if (!on_ || refused_) return;
+  bool any = false;
+  for (size_t at = 0; at < count; ++at) {
+    const uint32_t which = from + uint32_t(at);
+    if (which < their_next_) continue;  // this side has it already; it was sent again because of a lost packet
+    if (TogetherEventPut(theirs_, events[at].level, events[at].name)) any = true;
+    their_next_ = which + 1;  // a gap means those pieces are gone for good: better on than stuck
+  }
+  if (any) WriteTheirs();
+}
+
 void Together::ReceivedFigure(uint32_t count, const uint8_t* figure) {
   std::lock_guard lock(mutex_);
   if (!on_ || refused_ || count == 0 || count == theirs_.figure_count) return;
@@ -164,25 +178,28 @@ void Together::ReceivedFigure(uint32_t count, const uint8_t* figure) {
 
 void Together::Run() {
   PadState last;
-  uint64_t sent = 0, figure_sent = 0;
+  uint64_t sent = 0, figure_sent = 0, loot_sent = 0;
   while (!stop_) {
     Sleep(4);
     if (!on_ || session_.phase() != Phase::kConnected) continue;
     TogetherSide mine;
     if (!ReadMine(mine)) mine = {};
     TogetherState s;
-    uint32_t they_have;
+    uint32_t they_have, they_have_loot;
     {
       std::lock_guard lock(mutex_);
       if (refused_) continue;
       s.have_figure = theirs_.figure_count;
+      s.have_loot = their_next_;
       they_have = have_mine_;
+      they_have_loot = have_loot_;
     }
     s.flags = mine.flags;
     s.level = mine.level;
     s.x = mine.x, s.y = mine.y, s.z = mine.z;
     s.pad = {mine.buttons, mine.left_trigger, mine.right_trigger, mine.lx, mine.ly, mine.rx, mine.ry};
     s.figure_count = mine.figure_count;
+    s.loot_count = mine.event_count;
     const uint64_t now = GetTickCount64();
     if (s.pad != last || now - sent >= 16) {
       session_.SendTogether(s);
@@ -193,6 +210,17 @@ void Together::Run() {
     if (mine.figure_count && mine.figure_count != they_have && now - figure_sent >= 500) {
       session_.SendFigure(mine.figure_count, mine.figure);
       figure_sent = now;
+    }
+    // The loot this game's player took, the same way: again and again until the friend says they have it.
+    if (mine.event_count > they_have_loot && now - loot_sent >= 300) {
+      const uint32_t from = TogetherEventFrom(mine, they_have_loot);
+      TogetherEvent events[kLootAtOnce] = {};
+      size_t count = 0;
+      for (uint32_t n = from; n != mine.event_count && count < kLootAtOnce; ++n, ++count) {
+        events[count] = TogetherEventAt(mine, n);
+      }
+      session_.SendLoot(from, events, count);
+      loot_sent = now;
     }
   }
 }

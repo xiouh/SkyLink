@@ -44,7 +44,9 @@ same version on both PCs, each built from its owner's own disc.
 
 - On each PC you are player 1 and your friend is player 2, in the Player 2 place only (two players).
 - Each of you loads your own save, puts on your own Skylander and goes to the same level. Your friend's Skylander comes by itself.
-- Controls, places and Skylanders are shared. **Enemies, loot, switches and progress are each game's own**, so they can differ.
+- Controls, places and Skylanders are shared, and so are the chests, gems and coins you take while you are in the same
+  level: what one of you takes is gone in the other's game too. **Enemies, switches and progress are each game's own**,
+  so they can still differ.
 - Your friend's Skylander is put right when it drifts off. Pausing one game doesn't pause the other.
 
 A code works once. Give it only to the person it is for: it holds your IP address.
@@ -75,7 +77,7 @@ never part of SkyLink. Please don't add pictures from the games to this reposito
 | Controller (Xbox-style) and keyboard, rumble | yes |
 | The game's picture and sound for friends | not yet: share the screen until then |
 | Friends' own Skylanders | when both have the game; otherwise the host places a figure for them |
-| Both have the game | experimental: two players, enemies and loot aren't shared |
+| Both have the game | experimental: two players; chests and treasure are shared, enemies aren't |
 | Two routers that both block direct connections | no: use a VPN together |
 | PlayStation and Switch controllers | only through a tool that makes them Xbox controllers |
 
@@ -86,7 +88,8 @@ never part of SkyLink. Please don't add pictures from the games to this reposito
 - `src/secure.*`: X25519 keys made fresh for every session, XChaCha20-Poly1305 for every packet.
 - `src/codes.*`: the invite and the reply.
 - `src/coop.*`, `src/pad_block.*`: the friend's controller, into the shared memory the game reads.
-- `src/together.*`, `src/together_block.h`: both have the game. The port's half is `src/hooks/together_hook.cpp` there.
+- `src/together.*`, `src/together_block.h`: both have the game, and the loot each game loses. The port's half is
+  `src/hooks/together_hook.cpp` and `src/hooks/loot_hook.cpp` there.
 - `src/main.cpp`: the window.
 - `tests/`: `link_test` (connection, codes, lost and forged packets) `pad_test` (a controller up to the point the game reads it)
   and `together_test` (both have the game, with stand-ins for the two games).
