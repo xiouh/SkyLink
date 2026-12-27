@@ -24,7 +24,7 @@ jobs:
         run: cmake -S . -B build -A x64 && cmake --build build --config Release --parallel
       - name: Test
         shell: cmd
-        run: build\Release\link_test.exe && build\Release\pad_test.exe && build\Release\together_test.exe
+        run: build\Release\link_test.exe && build\Release\pad_test.exe && build\Release\together_test.exe && build\Release\portable_test.exe && build\Release\bundle_test.exe
       - name: Publish
         shell: bash
         env:
