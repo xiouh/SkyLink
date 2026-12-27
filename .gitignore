@@ -10,3 +10,8 @@ Set up SkyLink.bat
 *.xex
 *.iso
 rom/
+# A portable copy or a bundle made here (tools/make-portable.ps1): the settings, the port, the saves, the payload
+skylink.ini
+*.dat
+Game/
+UserData/
