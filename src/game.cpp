@@ -48,6 +48,13 @@ fs::path PortableRoot() {
   return fs::exists(folder / kIniName, error) ? folder : fs::path();
 }
 
+fs::path GameData() {
+  fs::path data = SelfPath();
+  data.replace_extension(L".dat");
+  std::error_code error;
+  return fs::exists(data, error) ? data : fs::path();
+}
+
 fs::path UserDataFolder() {
   const fs::path root = PortableRoot();
   return root.empty() ? fs::path() : root / L"UserData";

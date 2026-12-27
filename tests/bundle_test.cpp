@@ -1,4 +1,4 @@
-// The one-file bundle: a stick goes in, the same stick comes out beside it, and a second opening wants nothing.
+// SkyLink.dat: a stick goes in, the same stick comes out beside the launcher, and a second opening wants nothing.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -29,7 +29,7 @@ int main() {
   std::error_code error;
   const fs::path work = fs::temp_directory_path() / "skylink_bundle_test";
   fs::remove_all(work, error);
-  const fs::path stick = work / "stick", one = work / "one.exe", laid = work / "laid", stub = work / "stub.bin";
+  const fs::path stick = work / "stick", one = work / "one.dat", laid = work / "laid", other = work / "other.dat";
 
   // A stick about the shape of a real one, with a file big enough to need more than one read.
   const std::string xex(3 * (4u << 20) + 7777, '\x7f');
@@ -39,7 +39,6 @@ int main() {
   Write(stick / "Game" / "rom" / "default.xex", xex);
   Write(stick / "Game" / "rom" / "levels" / "a_level.lsa", "a level");
   Write(stick / "UserData" / "empty.txt", "");
-  Write(stub, "MZ, near enough" + std::string(5000, 'S'));
 
   uint64_t expected = 0, expected_files = 0;
   for (fs::recursive_directory_iterator it(stick, error), end; it != end; it.increment(error)) {
@@ -48,10 +47,12 @@ int main() {
     ++expected_files;
   }
 
-  // A copy of the stub on its own carries nothing, and there is nothing to lay out.
-  CHECK(!bundle::HasPayload(stub));
-  CHECK(bundle::PayloadSize(stub) == 0);
-  CHECK(!bundle::Unpack(stub, laid, nullptr).empty());
+  // Anything that isn't a bundle carries nothing, and there is nothing to lay out.
+  const fs::path nonsense = work / "nonsense.dat";
+  Write(nonsense, "not a bundle" + std::string(5000, 'S'));
+  CHECK(!bundle::HasPayload(nonsense));
+  CHECK(bundle::PayloadSize(nonsense) == 0);
+  CHECK(!bundle::Unpack(nonsense, laid, nullptr).empty());
 
   // Packing.
   uint64_t seen = 0;
@@ -61,13 +62,13 @@ int main() {
     seen = done;
     return true;
   };
-  CHECK(bundle::Pack(stick, stub, one, watch).empty());
+  CHECK(bundle::Pack(stick, one, watch).empty());
   uint64_t files = 0;
   const uint64_t total = bundle::PayloadSize(one, &files);
   CHECK(bundle::HasPayload(one));
   CHECK(files == expected_files && total == expected);
   CHECK(ordered && seen == total);
-  CHECK(uint64_t(fs::file_size(one, error)) > uint64_t(fs::file_size(stub, error)) + total);
+  CHECK(uint64_t(fs::file_size(one, error)) > total);  // the files, plus an index and a trailer
 
   // Laying it out.
   CHECK(bundle::Needed(one, laid) == total);
@@ -102,11 +103,10 @@ int main() {
   CHECK(bundle::FolderSize(stick, &counted) == expected && counted == expected_files);
   CHECK(bundle::FolderSize(work / "no_such", &counted) == 0 && counted == 0);
 
-  // The other shape: no stub, so the payload is a file of its own, for a game too big to live inside a program.
-  const fs::path data = work / "two.dat", beside = work / "beside";
-  CHECK(bundle::Pack(stick, {}, data, nullptr).empty());
-  CHECK(bundle::HasPayload(data));
-  CHECK(uint64_t(fs::file_size(data, error)) < uint64_t(fs::file_size(one, error)));  // no program in front of it
+  // Packing the same stick twice gives the same file, so a stick can be rebuilt without surprises.
+  const fs::path data = other, beside = work / "beside";
+  CHECK(bundle::Pack(stick, data, nullptr).empty());
+  CHECK(Read(data) == Read(one));
   CHECK(bundle::PayloadSize(data) == total);
   CHECK(bundle::Unpack(data, beside, nullptr).empty());
   CHECK(Read(beside / "Game" / "rom" / "default.xex") == xex);
@@ -119,10 +119,9 @@ int main() {
   CHECK(bundle::Unpack(data, beside, nullptr, beside / "something else.exe").empty());
 
   // What packing won't do.
-  CHECK(!bundle::Pack(stick, one, work / "twice.exe", nullptr).empty());   // the stub already carries a bundle
-  CHECK(!bundle::Pack(work / "no_such", stub, work / "x.exe", nullptr).empty());
+  CHECK(!bundle::Pack(work / "no_such", work / "x.dat", nullptr).empty());
   fs::create_directories(work / "empty_folder", error);
-  CHECK(!bundle::Pack(work / "empty_folder", stub, work / "y.exe", nullptr).empty());
+  CHECK(!bundle::Pack(work / "empty_folder", work / "y.dat", nullptr).empty());
 
   fs::remove_all(work, error);
   std::printf(g_failed ? "%d FAILED\n" : "all passed\n", g_failed);

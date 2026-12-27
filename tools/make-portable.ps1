@@ -5,16 +5,19 @@
   Two shapes:
 
       .\tools\make-portable.ps1 -To E:\SkyLink              a folder: SkyLink.exe, Game\, UserData\
-      .\tools\make-portable.ps1 -To E:\SkyLink -OneFile     one file that lays that folder out beside itself
+      .\tools\make-portable.ps1 -To E:\SkyLink -OneFile     SkyLink.exe and SkyLink.dat, and nothing else to open
 
-  The folder is the one to use unless you want a single file. One file needs exFAT or NTFS (FAT32 can't hold a file
-  over 4 GB) and about twice the room, because the stick ends up holding the bundle and the game laid out from it.
+  With -OneFile the stick holds the launcher and one data file: open SkyLink.exe and it lays the game out beside itself
+  the first time, then opens straight away after that. It needs exFAT or NTFS (FAT32 can't hold a file over 4 GB) and
+  about twice the room, because the stick ends up holding SkyLink.dat and the game laid out from it. The game can't go
+  inside SkyLink.exe itself: Windows won't load a program over 4 GiB, and a disc is 7.45 GB (src/bundle.h).
 
   Your disc files are yours and stay yours. This only copies them between your own drives: nothing here is uploaded,
   and .gitignore keeps game data out of the repository. See README.md, "On a USB stick".
 
       -NoRom     leave the disc files alone (a folder that already has them)
       -Stage     where -OneFile builds the layout before packing it; must be on the port's own drive to be free
+      -Game      ssarecompiled.exe, if it isn't where SkyLink last found it
 #>
 [CmdletBinding()]
 param(
@@ -136,12 +139,12 @@ if ($free -lt $want) {
 if ($OneFile) {
   $volume = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='{0}:'" -f (Drive $To)) -ErrorAction SilentlyContinue
   if ($volume -and $volume.FileSystem -eq 'FAT32' -and $romBytes -gt 4GB) {
-    Fail ("{0}: is FAT32, which can't hold a file over 4 GB, and the game comes to about {1}.`n" +
+    Fail ("{0}: is FAT32, which can't hold a file over 4 GB, and SkyLink.dat would be about {1}.`n" +
           "Format the stick as exFAT, or leave out -OneFile and use the folder." -f (Drive $To), (Size $romBytes))
   }
   if ($free -lt ($romBytes * 2 + 600MB)) {
-    Warn ("{0} free. The bundle fits, but laying it out beside itself wants about {1} in all." -f (Size $free), (Size ($romBytes * 2 + 600MB)))
-    Warn "You can delete the bundle afterwards: the folder it leaves works on its own."
+    Warn ("{0} free. SkyLink.dat fits, but laying the game out beside it wants about {1} in all." -f (Size $free), (Size ($romBytes * 2 + 600MB)))
+    Warn "You can delete SkyLink.dat afterwards: the folder it leaves works on its own."
   }
 }
 
@@ -181,7 +184,11 @@ if (-not $NoRom) {
 }
 
 Say 'SkyLink...'
-Add-One $launcher (Join-Path $build 'SkyLink.exe') $false
+# With -OneFile the launcher goes on the stick itself, not into the data beside it: it is the thing you open, and it must
+# not be asked to write over itself while it lays the rest out.
+$launcherInto = $build
+if ($OneFile) { $launcherInto = $To }
+Add-One $launcher (Join-Path $launcherInto 'SkyLink.exe') $false
 $null = New-Item -ItemType Directory -Force -Path (Join-Path $build 'UserData')
 # A bundle carries files, not empty folders, so give UserData something to keep it on the stick from the start.
 [IO.File]::WriteAllText((Join-Path $build 'UserData\READ ME.txt'),
@@ -229,23 +236,22 @@ The disc files in Game\rom are yours. Don't pass this stick or those files on.
 if ($OneFile) {
   $packer = Join-Path $root 'build\SkyLinkBundle.exe'
   if (-not (Test-Path -LiteralPath $packer)) { Fail "build\SkyLinkBundle.exe isn't there. Run build.bat first." }
-  $bundle = Join-Path $To 'SkyLink portable.exe'
+  $data = Join-Path $To 'SkyLink.dat'
   Write-Host ''
   Say "Packing. This writes $(Size $romBytes) to the stick, so give it a while."
   Write-Host ''
-  # The packer decides whether the game fits inside a program at all, and says so.
-  & $packer --pack $Stage $bundle
+  & $packer $Stage $data
   $packed = $LASTEXITCODE
   Remove-Item -LiteralPath $Stage -Recurse -Force -ErrorAction SilentlyContinue
   if ($packed -ne 0) { Fail 'Packing failed. Whatever it had written is on the stick; delete it and try again.' }
   Write-Host ''
-  Say "On the stick now:"
+  Say 'On the stick now:'
   foreach ($file in Get-ChildItem -LiteralPath $To -File | Sort-Object Name) {
-    Write-Host ("  {0,-26} {1}" -f $file.Name, (Size $file.Length))
+    Write-Host ("  {0,-16} {1}" -f $file.Name, (Size $file.Length))
   }
   Write-Host ''
-  Write-Host 'The first time you open the .exe it lays the game out beside itself and starts SkyLink;' -ForegroundColor Green
-  Write-Host 'after that it starts straight away.' -ForegroundColor Green
+  Write-Host 'Open SkyLink.exe. The first time it lays the game out beside itself, with a bar to watch;' -ForegroundColor Green
+  Write-Host 'after that it opens straight away.' -ForegroundColor Green
   exit 0
 }
 

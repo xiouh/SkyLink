@@ -52,44 +52,40 @@ saves in `Documents\Skylanders`.
 The disc files on the stick are yours. They are no more part of SkyLink there than anywhere else: the script copies your own
 files between your own drives, and nothing about them is uploaded or committed. Don't pass the stick on.
 
-### One file, or as near as Windows allows
+### The launcher and nothing else to click
 
-If you would rather the stick held one thing and not a folder:
+If you would rather the stick didn't hold a folder:
 
     .\tools\make-portable.ps1 -To E:\SkyLink -OneFile
 
-**A Windows program can't be larger than 4 GiB.** The loader refuses one byte over it, with "not a valid application for
-this OS platform": 4,292,154,880 bytes loads and 4,296,349,184 doesn't. Spyro's Adventure is about 7.5 GB, and nearly all of
-that is Bink video and packed audio, which are compressed already - `global.str` squeezes to 99.5% of itself and
-`default.xex` to 100% - so there is no getting under the limit that way either.
+That leaves two files on it, `SkyLink.exe` and `SkyLink.dat`. Open the launcher. The first time, it sees the data file next
+to it and lays the game out beside itself with a bar to watch - about half a minute on a quick stick - then carries on as
+usual. After that it opens straight away.
 
-So the packer measures the stick first and makes whichever shape it can:
+**The game can't go inside `SkyLink.exe` itself.** A Windows program can't be larger than 4 GiB: the loader refuses one byte
+over it with "not a valid application for this OS platform", and measuring it, 4,292,154,880 bytes loads where
+4,296,349,184 doesn't. A disc is 7.45 GB. Compressing it is no help, because it is mostly Bink video (3.14 GB in `movies\`)
+and packed audio (2.27 GB), both compressed already - `global.str` gzips to 99.5% of itself and `default.xex` to 100.0%. Even
+leaving out every cutscene it comes to 4.30 GB, still over. So a data file beside the launcher is as near as the platform
+gets to the game coming with it.
 
-| | |
-|---|---|
-| under 4 GiB | one single `SkyLink portable.exe` |
-| over it | `SkyLink portable.exe`, a few hundred KB, and `SkyLink portable.dat` beside it |
+The stick has to be **exFAT or NTFS** - FAT32 can't hold a 7.5 GB file - and it wants **about twice the room**, near enough
+16 GB, because it ends up holding `SkyLink.dat` and the game laid out from it. Once that has happened you can delete
+`SkyLink.dat` and keep the folder, which works on its own. The folder has neither problem, so take it unless the file count
+is what you're after.
 
-A whole game is the second: two files rather than a folder of 1125. Keep them next to each other and open the `.exe`. The
-first time it lays everything out beside itself and starts SkyLink; after that it sees the files are there and starts
-straight away. Once it has run you can delete both and keep the folder, which works on its own.
-
-The rest is the same either way. The stick has to be **exFAT or NTFS** - FAT32 can't hold the 7.5 GB `.dat` - and it wants
-**about twice the room**, near enough 16 GB, because once the bundle has run the stick holds it *and* the game laid out from
-it. The folder has neither problem, so take it unless the file count is what you're after.
-
-Packing doesn't copy the game twice on your own PC: it builds the layout out of hard links first, so staging costs nothing,
-and only the finished bundle is written. `-Stage <folder>` puts that staging somewhere else; it has to be on the same drive
-as the port for the links to be free.
+Packing doesn't copy the game twice on your own PC: it builds the layout out of hard links first, so staging costs nothing
+and only the finished `SkyLink.dat` is written. `-Stage <folder>` puts that staging somewhere else; it has to be on the same
+drive as the port for the links to be free.
 
 The format is plain: the files, an index, then a trailer at the very end, so it can be found by seeking back from there
-whatever sits in front of it ([`src/bundle.h`](src/bundle.h)). Nothing is compressed, for the reason above. Opening a bundle
-again only replaces files whose size doesn't match, which is what makes the second start quick; it is a size check, not a
-hash, because hashing 7.5 GB at every start would cost minutes.
+whatever sits in front of it ([`src/bundle.h`](src/bundle.h)). Nothing is compressed, for the reason above. Opening the
+launcher again replaces only files whose size doesn't match, which is what makes the second start immediate and what puts a
+damaged stick right on its own; it is a size check and not a hash, because hashing 7.5 GB at every start would cost minutes.
 
-A bundle is something you make on your own PC from your own files. It is never part of a release: the workflow in
-`.github/workflows/release.yml` builds on a clean GitHub runner, which has no disc, and uploads only `SkyLink.exe`,
-`SkyTextures.exe` and `version.txt`.
+`SkyLink.dat` is something you make on your own PC, from your own files, for your own stick. It is never part of a release:
+the workflow in `.github/workflows/release.yml` builds on a clean GitHub runner, which has no disc, and uploads only
+`SkyLink.exe`, `SkyTextures.exe` and `version.txt`.
 
 ## Play together
 
@@ -154,7 +150,8 @@ never part of SkyLink. Please don't add pictures from the games to this reposito
 - `src/coop.*`, `src/pad_block.*`: the friend's controller, into the shared memory the game reads.
 - `src/together.*`, `src/together_block.h`: both have the game, and the loot each game loses. The port's half is
   `src/hooks/together_hook.cpp` and `src/hooks/loot_hook.cpp` there.
-- `src/main.cpp`: the window.
+- `src/main.cpp`: the window, and the page that lays `SkyLink.dat` out the first time a stick is opened.
+- `src/bundle.*`: what is in that file, and putting it there (`SkyLinkBundle.exe`, built by `build.bat`).
 - `tests/`: `link_test` (connection, codes, lost and forged packets) `pad_test` (a controller up to the point the game reads it)
   `together_test` (both have the game, with stand-ins for the two games), `portable_test` (the stick's paths, and a new drive
   letter) and `bundle_test` (a stick packed into one file and laid out again).

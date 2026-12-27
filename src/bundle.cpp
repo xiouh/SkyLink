@@ -180,11 +180,9 @@ uint64_t Needed(const fs::path& archive, const fs::path& into) {
   return needed;
 }
 
-std::string Pack(const fs::path& folder, const fs::path& stub, const fs::path& out, const Progress& progress) {
+std::string Pack(const fs::path& folder, const fs::path& out, const Progress& progress) {
   std::error_code error;
   if (!fs::is_directory(folder, error)) return Utf8(folder) + " isn't a folder.";
-  if (!stub.empty() && !fs::exists(stub, error)) return Utf8(stub) + " isn't there.";
-  if (!stub.empty() && HasPayload(stub)) return Utf8(stub.filename()) + " already carries a bundle. Pack with a freshly built one.";
 
   // Everything under the folder, in a settled order so the same stick makes the same bundle twice.
   std::vector<Entry> entries;
@@ -206,16 +204,7 @@ std::string Pack(const fs::path& folder, const fs::path& stub, const fs::path& o
   std::ofstream writing(out, std::ios::binary | std::ios::trunc);
   if (!writing) return "Can't write " + Utf8(out) + ".";
 
-  // The stub first, where there is one, so the bundle is itself a program that runs.
   uint64_t done = 0;
-  if (!stub.empty()) {
-    std::ifstream in(stub, std::ios::binary);
-    if (!in) return "Can't read " + Utf8(stub) + ".";
-    const std::string why = Pour(in, writing, FileSize(stub), nullptr, done, total);
-    if (!why.empty()) return why;
-  }
-
-  done = 0;
   for (Entry& entry : entries) {
     entry.at = uint64_t(std::streamoff(writing.tellp()));
     std::ifstream in(folder / PathOf({}, entry.name), std::ios::binary);
