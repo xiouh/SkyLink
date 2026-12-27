@@ -6,15 +6,18 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "backends/imgui_impl_dx11.h"
 #include "backends/imgui_impl_win32.h"
+#include "bundle.h"
 #include "coop.h"
 #include "game.h"
 #include "imgui.h"
@@ -292,7 +295,15 @@ std::string CodeText(CodeError error, bool wants_invite) {
 
 class Launcher {
  public:
-  Launcher(HWND window, const Picture* art, Music& music) : window_(window), art_(art), music_(music), settings_(Settings::Load()), view_(settings_.welcomed ? View::kPlay : View::kWelcome) { releases_.Start(); shown_ = Scene(view_); }
+  Launcher(HWND window, const Picture* art, Music& music) : window_(window), art_(art), music_(music), settings_(Settings::Load()), view_(settings_.welcomed ? View::kPlay : View::kWelcome) {
+    releases_.Start();
+    StartUnpack();  // a SkyLink.dat next door holds the game: lay it out, once
+    shown_ = Scene(view_);
+  }
+  ~Launcher() {
+    unpack_stop_ = true;  // closed in the middle: the part it was writing is dropped, the rest keeps
+    if (unpack_.joinable()) unpack_.join();
+  }
   const Settings& settings() const { return settings_; }
   bool done() const { return done_; }
   // The pictures change between two frames, never while one is being drawn.
@@ -300,6 +311,7 @@ class Launcher {
   void Reloaded(int own) { own_pictures_ = own; }
 
   void Draw() {
+    FinishUnpack();
     const ImGuiViewport* view = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(view->Pos);
     ImGui::SetNextWindowSize(view->Size);
@@ -307,7 +319,9 @@ class Launcher {
     ImGui::Begin("main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImGui::PopStyleVar();
     // The place behind the page. A new one fades in over the last.
-    const float side = view_ == View::kWelcome ? 0 : S(kSide);
+    // Neither of these two has a way out, so neither gets the side bar.
+    const bool alone = view_ == View::kWelcome || view_ == View::kUnpacking;
+    const float side = alone ? 0 : S(kSide);
     const ImVec2 from(view->Pos.x + side, view->Pos.y), to(view->Pos.x + view->Size.x, view->Pos.y + view->Size.y);
     if (Scene(view_) != shown_) { before_ = shown_; shown_ = Scene(view_); fade_ = 0; }
     fade_ = std::min(1.0f, fade_ + ImGui::GetIO().DeltaTime * 3);
@@ -316,10 +330,10 @@ class Launcher {
     music_.Update(game_.Running() || (guest_ && guest_->session.phase() == Phase::kConnected) || (host_ && host_->connected() > 0 && game_.Running()));
     // The friend's keys count only on their own page.
     if (guest_ && view_ != View::kJoin) guest_->keyboard = false;
-    if (view_ == View::kWelcome) {
+    if (alone) {
       ImGui::SetCursorPos(ImVec2((view->Size.x - S(700)) / 2, (view->Size.y - S(400)) / 2));
       BeginCard("welcome", ImVec2(S(700), S(400)));
-      DrawWelcome();
+      if (view_ == View::kUnpacking) DrawUnpacking(); else DrawWelcome();
       EndCard();
     } else {
       DrawSide();
@@ -352,7 +366,7 @@ class Launcher {
   }
 
  private:
-  enum class View { kPlay, kHost, kJoin, kTextures, kSetup, kSettings, kWelcome };
+  enum class View { kPlay, kHost, kJoin, kTextures, kSetup, kSettings, kWelcome, kUnpacking };
   static constexpr float kSide = 206;
   static int Scene(View v) { return v == View::kPlay ? kDay : v == View::kHost ? kDusk : v == View::kJoin || v == View::kWelcome ? kFly : kCourt; }
 
@@ -699,6 +713,80 @@ class Launcher {
     Text(kSoft, 16, false, text, width - S(20));
     ImGui::Unindent(S(20));
     ImGui::Dummy(ImVec2(0, S(4)));
+  }
+
+  // SkyLink.dat beside the exe is the game. Lay it out next to it, in the background, with the window already up: the
+  // launcher is then the only thing on the stick to open.
+  void StartUnpack() {
+    const std::filesystem::path data = GameData();
+    if (data.empty()) return;
+    const std::filesystem::path into = SelfPath().parent_path();
+    if (bundle::Needed(data, into) == 0) return;  // already laid out: nothing to wait for
+    unpack_total_ = bundle::PayloadSize(data);
+    unpack_done_ = 0;
+    unpack_ready_ = false;
+    unpack_failed_ = false;
+    view_ = View::kUnpacking;
+    unpack_ = std::thread([this, data, into] {
+      unpack_why_ = bundle::Unpack(data, into, [this](uint64_t done, uint64_t total) {
+        unpack_done_ = done;
+        unpack_total_ = total;
+        return !unpack_stop_;
+      }, SelfPath());
+      unpack_ready_ = true;
+    });
+  }
+
+  // Between two frames, once the thread has said it is done. The join is what makes unpack_why_ safe to read.
+  void FinishUnpack() {
+    if (!unpack_ready_ || !unpack_.joinable()) return;
+    unpack_.join();
+    unpack_ready_ = false;
+    if (!unpack_why_.empty()) {
+      unpack_failed_ = true;  // the page stays up and says so
+      return;
+    }
+    // The settings, and the game, are only there now.
+    settings_ = Settings::Load();
+    setup_ = CheckSetup(settings_.game);
+    pack_ = TexturePackSize();
+    view_ = settings_.welcomed ? View::kPlay : View::kWelcome;
+  }
+
+  void DrawUnpacking() {
+    const float width = S(560);
+    if (unpack_failed_) {
+      Text(kInk, 26, true, "The game couldn't be set up");
+      ImGui::Dummy(ImVec2(0, S(10)));
+      Text(kBad, 17, false, unpack_why_, width);
+      ImGui::Dummy(ImVec2(0, S(8)));
+      Text(kSoft, 16, false, "Nothing was left half-written. Another go carries on where it stopped.", width);
+      ImGui::Dummy(ImVec2(0, S(16)));
+      if (Button("Try again", true, 180)) { unpack_failed_ = false; unpack_why_.clear(); StartUnpack(); }
+      if (Button("Go on without it", false, 200)) { unpack_failed_ = false; view_ = View::kSetup; }
+      return;
+    }
+
+    const uint64_t done = unpack_done_, total = unpack_total_;
+    Text(kInk, 26, true, "Setting the game up");
+    ImGui::Dummy(ImVec2(0, S(10)));
+    Text(kSoft, 17, false, "The game travels with SkyLink, in SkyLink.dat. It is being laid out beside it, this once: "
+                           "after today SkyLink opens straight away.", width);
+    ImGui::Dummy(ImVec2(0, S(22)));
+
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float height = S(20), part = total ? float(double(done) / double(total)) : 0;
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    d->AddRectFilled(p, ImVec2(p.x + width, p.y + height), IM_COL32(14, 16, 54, 255), height / 2);
+    if (part > 0) d->AddRectFilled(p, ImVec2(p.x + width * part, p.y + height), IM_COL32(206, 154, 70, 255), height / 2);
+    d->AddRect(p, ImVec2(p.x + width, p.y + height), IM_COL32(50, 74, 158, 232), height / 2, 0, S(1.5f));
+    ImGui::Dummy(ImVec2(width, height + S(14)));
+
+    char line[96];
+    std::snprintf(line, sizeof(line), "%.1f of %.1f GB", double(done) / (1024.0 * 1024 * 1024), double(total) / (1024.0 * 1024 * 1024));
+    Text(kInk, 17, false, line);
+    ImGui::Dummy(ImVec2(0, S(6)));
+    Text(kSoft, 15, false, "A few minutes. You can close the window and come back to it.", width);
   }
 
   void DrawSetup() {
@@ -1082,6 +1170,11 @@ class Launcher {
   std::string invite_, host_version_;  // an invite from another version, while the friend decides
   bool can_join_ = false;
   bool tool_wanted_ = false, done_ = false, reload_ = false;
+  std::thread unpack_;                                    // laying the game out of SkyLink.dat
+  std::atomic<uint64_t> unpack_done_{0}, unpack_total_{0};
+  std::atomic<bool> unpack_ready_{false}, unpack_stop_{false};
+  std::string unpack_why_;      // the worker's, read only once it is joined
+  bool unpack_failed_ = false;  // and only then worth showing
   int own_pictures_ = 0;
 };
 

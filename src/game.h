@@ -23,6 +23,10 @@ std::filesystem::path PortableRoot();
 // Portable: <root>\UserData, the folder the port treats as its shared base, so saves, figures, pictures and texture packs go
 // on the stick instead of this PC's Documents. Empty when SkyLink isn't portable and the port keeps its own places.
 std::filesystem::path UserDataFolder();
+// The game itself, carried beside SkyLink.exe as SkyLink.dat by tools/make-portable.ps1 -OneFile, so that the launcher is
+// the only thing to open. Empty when there is none, which is every ordinary copy of SkyLink.
+std::filesystem::path GameData();
+
 // What the port is given as --user_data_root: UserDataFolder() / "Spyro's Adventure", the name that makes the port put the
 // shared folders beside it. Empty when SkyLink isn't portable.
 std::filesystem::path GameUserDataRoot();
